@@ -10,6 +10,7 @@ from gym.utils.sampling import masked_update
 
 
 class Go2OscEst(Go2Osc):
+    action_limit = 2.0  # normalized; only applied when configured
     # These are all available from joints, commanded joint targets, and IMU.
     sensor_names = (
         "base_ang_vel",
@@ -23,11 +24,20 @@ class Go2OscEst(Go2Osc):
 
     def _init_buffers(self):
         super()._init_buffers()
+        self.raw_joint_action = torch.zeros_like(self.dof_pos_target)
         self.estimator_history = torch.zeros(
             self.num_envs,
             self.frame_size * self.history_frames,
             device=self.device,
         )
+
+    def set_state(self, name, value):
+        if name == "dof_pos_target":
+            self.raw_joint_action = value.clone()
+            limit = getattr(self.cfg.control, "action_limit", None)
+            if limit is not None:
+                value = value.clamp(-limit, limit)
+        super().set_state(name, value)
 
     @property
     def estimator_targets(self):
@@ -49,6 +59,7 @@ class Go2OscEst(Go2Osc):
 
     def _reset_idx(self, reset_mask):
         super()._reset_idx(reset_mask)
+        self.raw_joint_action[reset_mask] = 0.0
         # Feasible phase patterns: wave, trot, pace, and bound (FL, FR, RL, RR).
         patterns = torch.tensor(
             [
@@ -91,7 +102,10 @@ class Go2OscEst(Go2Osc):
         else:
             frequencies = torch.full_like(self.phase_frequency, self.cfg.osc.frequency)
         masked_update(self.phase_frequency, frequencies, resample_mask)
-        self._limit_velocity_commands(resample_mask)
+        if getattr(self.cfg.commands, "resample_on_frequency_change", False):
+            self._resample_commands(resample_mask)
+        else:
+            self._limit_velocity_commands(resample_mask)
 
     def _resample_commands(self, command_mask):
         super()._resample_commands(command_mask)
@@ -121,3 +135,24 @@ class Go2OscEst(Go2Osc):
         return -F.smooth_l1_loss(error, torch.zeros_like(error), reduction="none").mean(
             dim=1
         )
+
+    def _target_foot_clearance(self):
+        # Positive sine is swing; all four feet stay down at 0 Hz.
+        target = self.cfg.osc.swing_clearance_m * torch.sin(self.phase).clamp_min(0)
+        standing = (self.phase_frequency == 0).all(dim=1, keepdim=True)
+        return torch.where(standing, torch.zeros_like(target), target)
+
+    def _reward_foot_clearance_tracking(self):
+        # Feet are 22 mm radius spheres on the current flat ground plane.
+        foot_center_z = self._rigid_body_pos[:, self.feet_indices, 2]
+        clearance = (foot_center_z - self.cfg.osc.foot_radius_m).clamp_min(0)
+        error = (clearance - self._target_foot_clearance()) / (
+            self.cfg.osc.swing_clearance_m
+        )
+        return -F.smooth_l1_loss(error, torch.zeros_like(error), reduction="none").mean(
+            dim=1
+        )
+
+    def _reward_excess_joint_action(self):
+        excess = (self.raw_joint_action.abs() - 1.5).clamp_min(0.0)
+        return -excess.square().mean(dim=1)
