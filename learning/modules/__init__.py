@@ -55,6 +55,7 @@ from .QRCritics import (
 )
 from .smooth_actor import SmoothActor
 from .state_estimator import StateEstimatorNN
+from .estimator_actor import EstimatorActor
 
 CRITIC_CLASSES = {"Critic": Critic, **CUSTOM_CRITIC_CLASSES}
 
@@ -89,6 +90,7 @@ __all__ = [
     "SmoothActor",
     "SpectralLatent",
     "StateEstimatorNN",
+    "EstimatorActor",
     "get_critic_class",
     "get_custom_critic_class",
     "init_weights",

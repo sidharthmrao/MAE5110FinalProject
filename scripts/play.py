@@ -93,6 +93,9 @@ def setup(args):
     env_cfg.env.episode_length_s = 50
     if hasattr(env_cfg, "commands"):
         env_cfg.commands.resampling_time = 9999
+    if args.task == "go2osc_est":
+        # Keep the selected phase rates under keyboard control during playback.
+        env_cfg.osc.randomize_frequency = False
     if hasattr(env_cfg, "push_robots"):
         env_cfg.push_robots.toggle = False
     env_cfg.init_state.reset_mode = "reset_to_basic"

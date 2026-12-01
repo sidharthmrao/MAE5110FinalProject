@@ -48,6 +48,11 @@ class OnPolicyRunner(BaseRunner):
                 "dones": self.get_timed_out() | self.get_terminated(),
             }
         )
+        auxiliary_target = self.actor_cfg.get("auxiliary_target")
+        if auxiliary_target is not None:
+            transition.update(
+                {"auxiliary_targets": self.get_obs([auxiliary_target])}
+            )
         storage.initialize(
             transition,
             self.env.num_envs,
@@ -87,6 +92,10 @@ class OnPolicyRunner(BaseRunner):
                             "critic_obs": critic_obs,
                         }
                     )
+                    if auxiliary_target is not None:
+                        transition.update(
+                            {"auxiliary_targets": self.get_obs([auxiliary_target])}
+                        )
                     for step in range(n_policy_steps):
                         self.env.step()
                         # put reward integration here
@@ -199,11 +208,10 @@ class OnPolicyRunner(BaseRunner):
             list(self.critic_cfg["reward"]["termination_weight"].keys())
         )
         logger.register_rewards(["total_rewards"])
-        logger.register_category(
-            "algorithm",
-            self.alg,
-            ["mean_value_loss", "mean_surrogate_loss", "learning_rate"],
-        )
+        algorithm_metrics = ["mean_value_loss", "mean_surrogate_loss", "learning_rate"]
+        if self.actor_cfg.get("auxiliary_target") is not None:
+            algorithm_metrics.append("mean_estimator_loss")
+        logger.register_category("algorithm", self.alg, algorithm_metrics)
         logger.register_category("actor", self.alg.actor, ["action_std", "entropy"])
 
         logger.attach_torch_obj_to_wandb((self.alg.actor, self.alg.critic))

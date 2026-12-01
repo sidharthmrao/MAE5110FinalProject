@@ -104,6 +104,7 @@ class PPO2:
 
     def update_actor(self, data):
         self.mean_surrogate_loss = 0
+        self.mean_estimator_loss = 0
         counter = 0
 
         self.actor.update_distribution(data["actor_obs"])
@@ -166,6 +167,12 @@ class PPO2:
             surrogate_loss = torch.max(surrogate, surrogate_clipped).mean()
 
             loss = surrogate_loss - self.entropy_coef * entropy_batch.mean()
+            if "auxiliary_targets" in batch:
+                estimator_loss = self.actor.auxiliary_loss(
+                    batch["actor_obs"], batch["auxiliary_targets"]
+                )
+                loss = loss + estimator_loss
+                self.mean_estimator_loss += estimator_loss.item()
 
             # * Gradient step
             self.optimizer.zero_grad()
@@ -175,3 +182,4 @@ class PPO2:
             self.mean_surrogate_loss += surrogate_loss.item()
             counter += 1
         self.mean_surrogate_loss /= counter
+        self.mean_estimator_loss /= counter
