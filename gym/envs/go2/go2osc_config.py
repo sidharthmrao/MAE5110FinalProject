@@ -139,10 +139,6 @@ class Go2OscImpulseCfg(Go2OscCfg):
         zero_probability = 0.25
         velocity_error_gain = 0.5
 
-    class gait_training(Go2OscCfg.gait_training):
-        # Learn signed response with coordinated trot phases.
-        max_free_probability = 0.0
-
 
 class Go2OscImpulseRunnerCfg(Go2OscRunnerCfg):
     class actor(Go2OscRunnerCfg.actor):

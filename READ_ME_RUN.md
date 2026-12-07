@@ -32,11 +32,18 @@ window, so use `RESUME = False` when moving from an older Go2Osc checkpoint.
 ```bash
 uv run --frozen --extra gpu python scripts/train.py --task go2osc_impulse \
   --device cuda:0 --num_envs 512 --max_iterations 2000 \
-  --run_name signed_impulse --headless --disable_wandb
+  --run_name signed_impulse_variable_phase --headless --disable_wandb
 ```
 
-The oscillator sets coordinated trot phases, and the vertical support reward
-still distributes load across stance feet. The horizontal reward compares
+Training starts with coordinated trot at a shared 1.5–2.5 Hz. From PPO
+iterations 300 to 1200, the probability of starting an episode with
+independent leg phases ramps from 0% to 80%. In those episodes, each leg
+samples its own rate from −2.5 to +2.5 Hz (with a 5% chance to hold)
+every 1–2.5 seconds. Phase stays continuous when rates change. The other
+episodes keep the trot schedule.
+
+The vertical support reward still distributes load across stance feet.
+The horizontal reward compares
 the requested net fore–aft impulse with the sum of actual foot forces
 integrated at physics rate over a 240 ms window. Commands are sampled across
 ±0.025 BW·s, with explicit zero-command windows. Only the critic sees the

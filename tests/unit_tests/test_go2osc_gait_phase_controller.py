@@ -10,7 +10,7 @@ from gym.envs.go2.gait_phase_controller import (
     RandomizedGaitPhaseController,
     has_continuous_stance,
 )
-from gym.envs.go2.go2osc_config import Go2OscCfg
+from gym.envs.go2.go2osc_config import Go2OscCfg, Go2OscImpulseCfg
 from scripts.play import install_gait_keyboard
 
 
@@ -95,10 +95,11 @@ def test_training_controller_samples_gaits_and_changes_rates_without_phase_jumps
     assert torch.equal(controller.current_rate[1:], before[1:])
 
 
-def test_curriculum_starts_in_trot_and_only_switches_modes_at_reset():
+@pytest.mark.parametrize("cfg", [Go2OscCfg, Go2OscImpulseCfg])
+def test_curriculum_starts_in_trot_and_only_switches_modes_at_reset(cfg):
     torch.manual_seed(19)
     env = SimpleNamespace(num_envs=512, device="cpu", dt=0.02,
-        cfg=Go2OscCfg(), phase=2 * math.pi * torch.rand(512, 4))
+        cfg=cfg(), phase=2 * math.pi * torch.rand(512, 4))
     controller = RandomizedGaitPhaseController(env)
     mask = torch.ones(512, dtype=torch.bool)
     controller.reset(mask)
