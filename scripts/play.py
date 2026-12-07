@@ -104,6 +104,10 @@ def get_play_args(argv=None):
         "--leg-impulses", nargs=4, type=float, metavar=("FL", "FR", "RL", "RR"),
         help="Fixed fore-aft impulses per scheduled stance in BW·s",
     )
+    parser.add_argument(
+        "--leg-vertical-impulses", nargs=4, type=float, metavar=("FL", "FR", "RL", "RR"),
+        help="Fixed world-up impulse per scheduled stance in BW·s",
+    )
     parser.add_argument("--steps", type=int, help="Limit the number of playback control steps")
     parser.add_argument(
         "--load-trace", type=Path,
@@ -118,8 +122,13 @@ def setup(args, *, staircase=None):
 
     load_task = args.task in {"go2hipload", "go2footload"}
     leg_impulses = getattr(args, "leg_impulses", None)
-    if leg_impulses is not None and args.task != "go2osc_contact_impulse":
-        raise ValueError("--leg-impulses requires go2osc_contact_impulse")
+    vertical_impulses = getattr(args, "leg_vertical_impulses", None)
+    if leg_impulses is not None and args.task not in {
+        "go2osc_contact_impulse", "go2osc_vertical_impulse",
+    }:
+        raise ValueError("--leg-impulses requires a per-leg impulse task")
+    if vertical_impulses is not None and args.task != "go2osc_vertical_impulse":
+        raise ValueError("--leg-vertical-impulses requires go2osc_vertical_impulse")
     if not load_task and any(
         getattr(args, key, None) is not None for key in ("velocity", "phase_offsets", "peak_loads", "cadence_hz", "load_trace")
     ):
@@ -204,6 +213,8 @@ def setup(args, *, staircase=None):
 
     if leg_impulses is not None:
         env.set_leg_impulses(leg_impulses)
+    if vertical_impulses is not None:
+        env.set_leg_vertical_impulses(vertical_impulses)
 
     runner = task_registry.make_alg_runner(env, train_cfg)
     runner.switch_to_eval()

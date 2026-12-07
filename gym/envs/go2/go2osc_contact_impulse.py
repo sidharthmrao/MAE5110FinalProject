@@ -81,21 +81,14 @@ class Go2OscContactImpulse(Go2Osc):
         # Attribute each physics sample to the phase at the start of its step.
         decimation = self.cfg.control.decimation
         physics_dt = self.dt / decimation
-        self.measured_impulse.add_(forward_force * physics_dt * was_in_stance)
         self.stance_steps.add_(was_in_stance)
 
         # A reset can start partway through stance. Only score complete windows.
         scored = stance_ended & self.full_stance
-        limit = self.cfg.impulse.limit_bw_s
-        error = (self.measured_impulse - self.impulse_command) / limit
-        loss = F.smooth_l1_loss(error, torch.zeros_like(error), reduction="none")
-        duration_in_control_steps = self.stance_steps / decimation
-        # Two feet support the nominal trot. Weight losses by contact duration
-        # to keep the scale comparable to the previous dense-equivalent cost.
-        self.contact_impulse_reward.sub_(
-            0.5 * (loss * duration_in_control_steps * scored).sum(dim=1)
+        duration = self.stance_steps / decimation
+        self._record_stance_impulses(
+            forward_force, physics_dt, was_in_stance, stance_ended, scored, duration,
         )
-        self.measured_impulse.masked_fill_(stance_ended, 0)
         self.stance_steps.masked_fill_(stance_ended, 0)
         self.full_stance.masked_fill_(stance_ended, False)
 
@@ -103,9 +96,98 @@ class Go2OscContactImpulse(Go2Osc):
         crossed_midpoint = (previous_phase < swing_midpoint) & (phase >= swing_midpoint)
         self._sample_impulse(crossed_midpoint)
 
+    def _record_stance_impulses(
+        self, forward_force, physics_dt, was_in_stance, stance_ended, scored, duration,
+    ):
+        self.measured_impulse.add_(forward_force * physics_dt * was_in_stance)
+        self.contact_impulse_reward.sub_(self._stance_loss(
+            self.measured_impulse, self.impulse_command, self.cfg.impulse.limit_bw_s,
+            scored, duration,
+        ))
+        self.measured_impulse.masked_fill_(stance_ended, 0)
+
+    @staticmethod
+    def _stance_loss(measured, command, scale, scored, duration):
+        error = (measured - command) / scale
+        loss = F.smooth_l1_loss(error, torch.zeros_like(error), reduction="none")
+        # Two feet support the nominal trot. Weight losses by stance duration
+        # to keep the scale comparable to the previous dense-equivalent cost.
+        return 0.5 * (loss * duration * scored).sum(dim=1)
+
     def _post_decimation_step(self):
         super()._post_decimation_step()
         self._update_impulse_observations()
 
     def _reward_commanded_impulse_tracking(self):
         return self.contact_impulse_reward
+
+
+class Go2OscVerticalImpulse(Go2OscContactImpulse):
+    """Track horizontal and world-up impulses independently on each foot."""
+
+    def _init_buffers(self):
+        super()._init_buffers()
+        self.vertical_impulse_command = torch.zeros_like(self.phase)
+        self.measured_vertical_impulse = torch.zeros_like(self.phase)
+        self.vertical_impulse_obs = torch.zeros_like(self.phase)
+        self.vertical_impulse_progress = torch.zeros_like(self.phase)
+        self.vertical_impulse_reward = torch.zeros_like(self.contact_impulse_reward)
+        self.manual_vertical_impulses = None
+
+    def set_leg_vertical_impulses(self, commands):
+        """Set positive vertical impulses for subsequent stances, FL/FR/RL/RR."""
+        commands = torch.as_tensor(
+            commands, dtype=self.vertical_impulse_command.dtype, device=self.device,
+        )
+        low, high = self.cfg.vertical_impulse.command_range_bw_s
+        if commands.shape != (4,) or not ((commands >= low) & (commands <= high)).all():
+            raise ValueError(f"Expected four vertical impulses in [{low}, {high}] BW·s")
+        self.manual_vertical_impulses = commands.clone()
+
+    def _sample_impulse(self, mask):
+        super()._sample_impulse(mask)
+        if self.manual_vertical_impulses is None:
+            cfg = self.cfg.vertical_impulse
+            # In steady trot each foot supplies a quarter of the body-weight
+            # impulse over one cycle. Base the command on the current cadence.
+            nominal = 0.25 / self.phase_frequency.clamp_min(1.5)
+            low, high = cfg.scale_range
+            multiplier = torch.empty_like(nominal).uniform_(low, high)
+            command = (nominal * multiplier).clamp(*cfg.command_range_bw_s)
+        else:
+            command = self.manual_vertical_impulses
+        self.vertical_impulse_command.copy_(
+            torch.where(mask, command, self.vertical_impulse_command)
+        )
+
+    def _update_impulse_observations(self):
+        super()._update_impulse_observations()
+        scale = self.cfg.vertical_impulse.observation_scale_bw_s
+        self.vertical_impulse_obs.copy_(self.vertical_impulse_command / scale)
+        self.vertical_impulse_progress.copy_(self.measured_vertical_impulse / scale)
+
+    def _reset_idx(self, reset_mask):
+        self.measured_vertical_impulse[reset_mask] = 0
+        self.vertical_impulse_reward[reset_mask] = 0
+        super()._reset_idx(reset_mask)
+
+    def _pre_decimation_step(self):
+        super()._pre_decimation_step()
+        self.vertical_impulse_reward.zero_()
+
+    def _record_stance_impulses(
+        self, forward_force, physics_dt, was_in_stance, stance_ended, scored, duration,
+    ):
+        super()._record_stance_impulses(
+            forward_force, physics_dt, was_in_stance, stance_ended, scored, duration,
+        )
+        # measured_grf was refreshed by Go2Osc at this physics step.
+        self.measured_vertical_impulse.add_(self.measured_grf * physics_dt * was_in_stance)
+        self.vertical_impulse_reward.sub_(self._stance_loss(
+            self.measured_vertical_impulse, self.vertical_impulse_command,
+            self.cfg.vertical_impulse.error_scale_bw_s, scored, duration,
+        ))
+        self.measured_vertical_impulse.masked_fill_(stance_ended, 0)
+
+    def _reward_commanded_vertical_impulse_tracking(self):
+        return self.vertical_impulse_reward

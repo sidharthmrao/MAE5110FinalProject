@@ -66,6 +66,47 @@ identity line. `summary.json` records per-window pairs, impulse RMSE, and
 speed error. Falls truncate completed-window data, so read impulse error
 alongside elapsed time.
 
+### Command horizontal and vertical impulse per leg
+
+Train `go2osc_vertical_impulse` from scratch. This task builds on
+`go2osc_contact_impulse` and keeps its coordinated trot and signed
+horizontal targets. Each leg also gets a positive world-up impulse target.
+Both commands are sampled at the middle of swing and scored independently
+after the next full scheduled stance. The environment integrates normalized
+foot forces at 200 Hz, with the same force caps used for foot-load
+measurements. Only the critic sees the accumulated measured impulse.
+
+Near 2 Hz, the nominal vertical target is 0.125 body-weight seconds per
+foot per stance. It is based on a quarter of the body-weight impulse over
+one cycle. Training draws each foot's target at 80–120% of nominal,
+adjusting nominal for its cadence. Commands are limited to 0.08–0.20
+body-weight seconds. Horizontal commands still range from −0.0125 to +0.0125
+body-weight seconds. Vertical impulse tracking has weight 2. Vertical
+support stays active at weight 4, down from 12, because a strong nominal
+load-sharing target can compete with unequal vertical impulse targets.
+The actor gains four normalized vertical impulse commands and the critic
+additionally gains four measured impulse progress values. Use a fresh run.
+
+```bash
+uv run --frozen --extra gpu python scripts/train.py --task go2osc_vertical_impulse \
+  --device cuda:0 --num_envs 512 --max_iterations 2000 \
+  --run_name per_leg_xz_impulse --headless --disable_wandb
+```
+
+For CPU use `--device cpu --num_envs 64` and omit `--extra gpu`.
+For the W&B notebook set `TASK = "go2osc_vertical_impulse"` and
+`RESUME = False`. To test fixed commands in the MuJoCo viewer:
+
+```bash
+uv run --frozen python scripts/play.py --task go2osc_vertical_impulse \
+  --load_run <run_name> --checkpoint 2000 --num_envs 1 \
+  --leg-impulses 0 0 0 0 --leg-vertical-impulses 0.11 0.14 0.14 0.11
+```
+
+Both controls take values in FL, FR, RL, RR order. Commands take effect
+as each leg enters its next swing midpoint. Add `--headless --steps 400`
+for a bounded simulation run.
+
 ### Compare GRF rewards
 
 Keep the same rollout budget and starting checkpoint across variants.

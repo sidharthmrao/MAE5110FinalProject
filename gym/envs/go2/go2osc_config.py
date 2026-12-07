@@ -179,3 +179,29 @@ class Go2OscContactImpulseRunnerCfg(Go2OscImpulseRunnerCfg):
 
     class runner(Go2OscImpulseRunnerCfg.runner):
         experiment_name = "go2osc_contact_impulse"
+
+
+class Go2OscVerticalImpulseCfg(Go2OscContactImpulseCfg):
+    class vertical_impulse:
+        scale_range = [0.8, 1.2]
+        command_range_bw_s = [0.08, 0.20]
+        observation_scale_bw_s = 0.125
+        error_scale_bw_s = 0.025
+
+
+class Go2OscVerticalImpulseRunnerCfg(Go2OscContactImpulseRunnerCfg):
+    class actor(Go2OscContactImpulseRunnerCfg.actor):
+        obs = Go2OscContactImpulseRunnerCfg.actor.obs + ["vertical_impulse_obs"]
+
+    class critic(Go2OscContactImpulseRunnerCfg.critic):
+        obs = Go2OscContactImpulseRunnerCfg.critic.obs + [
+            "vertical_impulse_obs", "vertical_impulse_progress",
+        ]
+
+        class reward(Go2OscContactImpulseRunnerCfg.critic.reward):
+            class weights(Go2OscContactImpulseRunnerCfg.critic.reward.weights):
+                force_vertical_support = 4.0
+                commanded_vertical_impulse_tracking = 2.0
+
+    class runner(Go2OscContactImpulseRunnerCfg.runner):
+        experiment_name = "go2osc_vertical_impulse"
