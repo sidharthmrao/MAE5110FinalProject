@@ -10,6 +10,7 @@ from gym.envs.go2.go2osc import Go2Osc, _heading_horizontal_force
 
 class Go2OscContactImpulse(Go2Osc):
     tracks_forward_force = False
+    stance_observer = None
 
     def _init_buffers(self):
         super()._init_buffers()
@@ -95,6 +96,9 @@ class Go2OscContactImpulse(Go2Osc):
         self.contact_impulse_reward.sub_(
             0.5 * (loss * duration_in_control_steps * scored).sum(dim=1)
         )
+        if self.stance_observer is not None:
+            self.stance_observer(was_in_stance, scored)
+
         self.measured_impulse.masked_fill_(stance_ended, 0)
         self.stance_steps.masked_fill_(stance_ended, 0)
         self.full_stance.masked_fill_(stance_ended, False)

@@ -264,62 +264,20 @@ def plot_gait_trace(trace, path, gait):
 
 
 def plot_gait_contacts(trace, path, gait):
-    import matplotlib.pyplot as plt
     import numpy as np
-    from matplotlib.patches import Patch
+    from gym.envs.go2.contact_plots import CONTACT_THRESHOLD_BW, gait_contact_figure
 
     time = np.asarray(trace["time"])
-    desired_phase = np.asarray(trace["desired_phases"])
-    measured_force = np.asarray(trace["measured_grf"])
-    desired_force = np.asarray(trace["target_grf"])
-    threshold = 0.05  # Body weights; same cutoff as compare_go2osc_gait.py.
-    target_contact = desired_force > threshold
-    actual_contact = measured_force > threshold
-    names = ("FL", "FR", "RL", "RR")
-    agreement = (target_contact == actual_contact).mean(axis=0) * 100
-
-    fig, ax = plt.subplots(figsize=(13, 4.5), constrained_layout=True)
+    target_contact = np.asarray(trace["target_grf"]) > CONTACT_THRESHOLD_BW
+    actual_contact = np.asarray(trace["measured_grf"]) > CONTACT_THRESHOLD_BW
     dt = time[1] - time[0] if len(time) > 1 else time[0]
     edges = np.r_[time - dt / 2, time[-1] + dt / 2]
-
-    def contact_intervals(mask):
-        transitions = np.diff(np.r_[False, mask, False].astype(int))
-        starts = np.flatnonzero(transitions == 1)
-        ends = np.flatnonzero(transitions == -1)
-        return [
-            (edges[start], edges[end] - edges[start])
-            for start, end in zip(starts, ends)
-        ]
-
-    for leg in range(4):
-        ax.broken_barh(
-            contact_intervals(target_contact[:, leg]),
-            (leg - 0.30, 0.60),
-            facecolors="#a6cbe2",
-        )
-        ax.broken_barh(
-            contact_intervals(actual_contact[:, leg]),
-            (leg - 0.11, 0.22),
-            facecolors="#ff7f0e",
-        )
-    ax.set_yticks(
-        range(4),
-        [f"{name} ({agreement[leg]:.0f}% match)" for leg, name in enumerate(names)],
-    )
-    ax.set_xlim(0, edges[-1])
-    ax.set_ylim(3.5, -0.5)
-    ax.grid(axis="x", alpha=0.25)
-    ax.set(
+    fig = gait_contact_figure(
+        edges,
+        target_contact,
+        actual_contact,
+        ("FL", "FR", "RL", "RR"),
         title=f"{gait.capitalize()} gait: desired versus actual foot contact",
-        xlabel=f"Time (s) · contact threshold = {threshold:.2f} body weights",
-    )
-    ax.legend(
-        handles=[
-            Patch(facecolor="#a6cbe2", label="Desired contact"),
-            Patch(facecolor="#ff7f0e", label="Actual contact"),
-        ],
-        loc="upper right",
-        ncol=2,
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=160)

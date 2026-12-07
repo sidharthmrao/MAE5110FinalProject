@@ -174,6 +174,7 @@ class Go2OscContactImpulseRunnerCfg(Go2OscImpulseRunnerCfg):
     class critic(Go2OscImpulseRunnerCfg.critic):
         class reward(Go2OscImpulseRunnerCfg.critic.reward):
             class weights(Go2OscImpulseRunnerCfg.critic.reward.weights):
+                commanded_impulse_tracking = 4.0
                 lateral_drift = 0.0
                 yaw_drift = 0.0
 
