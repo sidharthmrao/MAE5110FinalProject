@@ -66,6 +66,58 @@ identity line. `summary.json` records per-window pairs, impulse RMSE, and
 speed error. Falls truncate completed-window data, so read impulse error
 alongside elapsed time.
 
+### Phase 3 stair evaluation
+
+Use the trained `go2osc_impulse` checkpoint from Phase 2. The Phase 3
+planner receives the staircase geometry and robot position. It predicts
+fore–aft motion over four impulse windows, slows the approach to risers,
+and aims to stop on the landing. The policy still receives the same
+observations and follows the same trot timing. This prototype models
+fore–aft momentum, so clearing a riser still depends on the learned gait.
+
+```bash
+uv run --frozen python scripts/evaluate_go2osc_mpc.py \
+  --task go2osc_impulse --experiment-name <experiment_name> \
+  --load_run <run_name> --checkpoint 2000 --modes mpc \
+  --forward-speed 0.4 --seconds 12 --stair-rise 0.01 --terrain-aware \
+  --output-dir logs/go2osc_impulse/phase3/1cm_terrain
+```
+
+Repeat with separate output directories at rises of `0.02` and `0.04` m.
+Run the same staircase with `--terrain-aware` omitted to compare against
+Phase 2 velocity feedback on stairs. The JSON tracks the highest tread
+each foot touched, nonfoot contact substeps, final pose, speed, and falls.
+Completion requires all feet to reach the top and the robot to finish
+upright within 15 cm along the course, 30 cm laterally, and at or below
+0.10 m/s on the landing.
+
+### Phase 3 training from scratch
+
+Select `TASK = "go2osc_stairs"` and `RESUME = False` in the MoLab settings.
+Leave the seed unset. The default experiment directory is `go2osc_stairs`.
+For the command-line equivalent, use:
+
+```bash
+uv run --frozen --extra gpu python scripts/train.py --task go2osc_stairs \
+  --device cuda:0 --num_envs 512 --max_iterations 2000 --save_interval 100 \
+  --run_name phase3_stairs --headless --disable_wandb
+```
+
+The training scene has three 2 cm risers. Most episodes use a randomly
+selected forward cruise speed and turn that speed error into impulse
+commands, so the policy is asked to approach the stairs and stop on the
+landing. Other episodes retain randomized signed and hold commands. A
+training-only swing-clearance reward measures each foot against the tread
+ahead. The actor's inputs and the 240 ms horizontal impulse objective have
+the same layout as Phase 2. Training uses the existing MuJoCo CPU and Warp
+scene builder.
+
+Evaluate the trained run at 1, 2, and 4 cm using the Phase 3 command above
+with `--task go2osc_stairs` and its experiment name. Compare both controllers
+against the frozen Phase 2 checkpoint. The 2 cm trial measures performance
+on the training geometry, and the 4 cm trial checks transfer to taller
+risers.
+
 ### Compare GRF rewards
 
 Keep the same rollout budget and starting checkpoint across variants.

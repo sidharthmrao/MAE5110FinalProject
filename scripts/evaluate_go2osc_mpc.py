@@ -29,7 +29,9 @@ def main():
     parser.add_argument("--load_run", required=True)
     parser.add_argument("--checkpoint", type=int, required=True)
     parser.add_argument(
-        "--task", choices=("go2osc", "go2osc_impulse"), default="go2osc"
+        "--task",
+        choices=("go2osc", "go2osc_impulse", "go2osc_stairs"),
+        default="go2osc",
     )
     parser.add_argument("--experiment-name")
     parser.add_argument(
@@ -49,14 +51,25 @@ def main():
     parser.add_argument("--gait", choices=("free", "trot", "walk", "pace", "bound"))
     parser.add_argument("--initial-trot", action="store_true")
     parser.add_argument(
+        "--stair-rise", type=float, help="Three-tread stair rise in metres."
+    )
+    parser.add_argument("--terrain-aware", action="store_true")
+    parser.add_argument("--forward-speed", type=float, default=CASES["forward"][0])
+    parser.add_argument(
         "--output-dir", type=Path, default=Path("logs/go2osc/mpc_comparison")
     )
     args = parser.parse_args()
     if args.seeds is None:
         args.seeds = random.SystemRandom().sample(range(2**31), 3)
-    impulse_task = args.task == "go2osc_impulse"
+    impulse_task = args.task in {"go2osc_impulse", "go2osc_stairs"}
+    if args.task == "go2osc_stairs" and args.stair_rise is None:
+        parser.error("choose a playback stair height with --stair-rise")
     if impulse_task:
-        args.cases = args.cases or ["forward", "hold", "reverse"]
+        args.cases = args.cases or (
+            ["forward"]
+            if args.stair_rise is not None
+            else ["forward", "hold", "reverse"]
+        )
         args.gait = args.gait or "trot"
         args.modes = args.modes or ["fixed", "mpc", "oracle", "open-loop"]
         if args.gait != "trot" or any(any(CASES[case][1:]) for case in args.cases):
@@ -70,14 +83,33 @@ def main():
     args.experiment_name = args.experiment_name or args.task
     if not math.isfinite(args.seconds) or args.seconds < 0.02:
         parser.error("--seconds must be finite and at least one control step (0.02 s)")
+    if not math.isfinite(args.forward_speed) or not 0 < args.forward_speed <= 1:
+        parser.error("--forward-speed must be in (0, 1] m/s")
     if args.initial_trot and args.gait != "free":
         parser.error("--initial-trot applies to free gait")
+    if args.stair_rise is not None and (
+        not impulse_task
+        or not math.isfinite(args.stair_rise)
+        or args.stair_rise <= 0
+        or any(CASES[case][0] <= 0 for case in args.cases)
+    ):
+        parser.error(
+            "stair trials require go2osc_impulse, a positive rise and forward cases"
+        )
+    if args.terrain_aware and (
+        args.stair_rise is None or set(args.modes) - {"mpc", "oracle"}
+    ):
+        parser.error(
+            "--terrain-aware requires --stair-rise and velocity feedback modes"
+        )
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
     playback = Path(__file__).with_name("play_go2osc_mpc.py")
     rows = []
     for case in args.cases:
         forward, lateral, yaw = CASES[case]
+        if case == "forward":
+            forward = args.forward_speed
         for seed in args.seeds:
             for mode in args.modes:
                 result_path = output / f"{case}_seed{seed}_{mode}.json"
@@ -118,6 +150,10 @@ def main():
                     command.extend(["--no-mpc", "--open-loop-impulse", str(impulse)])
                 if args.initial_trot:
                     command.append("--initial-trot")
+                if args.stair_rise is not None:
+                    command.extend(["--stair-rise", str(args.stair_rise)])
+                if args.terrain_aware:
+                    command.append("--terrain-aware")
                 print(f"{case}, seed {seed}, {mode}", flush=True)
                 subprocess.run(command, check=True)
                 rows.append(
@@ -131,6 +167,14 @@ def main():
                     }
                 )
     (output / "summary.json").write_text(json.dumps(rows, indent=2) + "\n")
+    if args.stair_rise is not None:
+        for mode in args.modes:
+            trials = [row["staircase"] for row in rows if row["mode"] == mode]
+            topped = sum(row["all_feet_reached_top"] for row in trials)
+            completed = sum(row["completed"] for row in trials)
+            print(
+                f"{mode}: {topped}/{len(trials)} reached the top, {completed} completed"
+            )
 
     import matplotlib
 

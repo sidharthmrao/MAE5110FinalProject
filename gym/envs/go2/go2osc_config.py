@@ -161,3 +161,25 @@ class Go2OscImpulseRunnerCfg(Go2OscRunnerCfg):
 
     class runner(Go2OscRunnerCfg.runner):
         experiment_name = "go2osc_impulse"
+
+
+class Go2OscStairsCfg(Go2OscImpulseCfg):
+    class terrain(Go2OscImpulseCfg.terrain):
+        playback_staircase = (0.75, 0.35, 0.02, 3)
+
+    class stair_training:
+        ascent_probability = 0.75
+        cruise_range_m_s = (0.22, 0.48)
+        swing_clearance_m = 0.025
+        riser_lookahead_m = 0.12
+
+
+class Go2OscStairsRunnerCfg(Go2OscImpulseRunnerCfg):
+    class critic(Go2OscImpulseRunnerCfg.critic):
+        class reward(Go2OscImpulseRunnerCfg.critic.reward):
+            class weights(Go2OscImpulseRunnerCfg.critic.reward.weights):
+                rear_swing_clearance = 0.0
+                stair_swing_clearance = 1.0
+
+    class runner(Go2OscImpulseRunnerCfg.runner):
+        experiment_name = "go2osc_stairs"

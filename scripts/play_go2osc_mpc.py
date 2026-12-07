@@ -19,6 +19,7 @@ from gym.envs.go2.gait_phase_controller import GAIT_OFFSETS
 from gym.envs.go2.phase2.kinematics import foot_positions
 from gym.envs.go2.phase2.mpc_controller import FreePhaseRateMPC, PhaseRateMPC
 from play import get_play_args, setup
+from gym.envs.go2.stair_impulse_mpc import stair_impulse
 
 
 @dataclass
@@ -370,6 +371,10 @@ def main():
         "--open-loop-impulse", type=float,
         help="Hold this Go2Osc impulse command in BW·s; requires --no-mpc.",
     )
+    parser.add_argument("--stair-rise", type=float, help="Three-tread stair rise in metres.")
+    parser.add_argument(
+        "--terrain-aware", action="store_true", help="Plan impulse using stair geometry."
+    )
     parser.add_argument(
         "--show-plot",
         action="store_true",
@@ -398,7 +403,22 @@ def main():
     args = get_play_args(
         ["--task", "go2osc", "--device", "cpu", "--num_envs", "1", *playback_args]
     )
-    impulse_task = args.task == "go2osc_impulse"
+    impulse_task = args.task in {"go2osc_impulse", "go2osc_stairs"}
+    if args.task == "go2osc_stairs" and options.stair_rise is None:
+        parser.error("choose a playback stair height with --stair-rise")
+    staircase = None
+    if options.stair_rise is not None:
+        if (
+            not impulse_task
+            or not math.isfinite(options.stair_rise)
+            or options.stair_rise <= 0
+        ):
+            parser.error("--stair-rise requires go2osc_impulse and a positive finite rise")
+        if options.target_speed <= 0:
+            parser.error("stair trials require a positive approach speed")
+        staircase = (0.75, 0.35, options.stair_rise, 3)
+    if options.terrain_aware and (staircase is None or options.no_mpc):
+        parser.error("--terrain-aware requires stairs and velocity control")
     if impulse_task and (options.gait != "trot" or options.target_lateral or options.target_yaw):
         parser.error("go2osc_impulse requires --gait trot and straight-line targets")
     if options.open_loop_impulse is not None and (
@@ -410,7 +430,7 @@ def main():
 
         matplotlib.use("Agg")
     if (
-        args.task not in {"go2osc", "go2osc_impulse"}
+        args.task not in {"go2osc", "go2osc_impulse", "go2osc_stairs"}
         or args.device != "cpu"
         or args.num_envs != 1
         or args.backend != "mujoco"
@@ -419,8 +439,17 @@ def main():
     if args.gait is not None:
         parser.error("use --gait on this script rather than passing it to play.py")
 
-    env, runner = setup(args)
+    env, runner = setup(args, staircase=staircase)
     try:
+        reached_treads = {}
+        floor_contacts = None
+        goal_x = None
+        if staircase is not None:
+            from scripts.play_go2mpc import track_floor_contacts
+
+            floor_contacts = track_floor_contacts(env, reached_treads=reached_treads)
+            start, tread, _, count = staircase
+            goal_x = start + (count - 1) * tread + 1.5 * tread
         if impulse_task:
             env.begin_manual_impulse()
             if (
@@ -547,6 +576,9 @@ def main():
                 target_vector = env.phase.new_tensor(
                     (targets.forward, targets.lateral, targets.yaw)
                 )
+                if goal_x is not None:
+                    remaining = goal_x - env.root_states[0, 0].item()
+                    target_vector[0] = min(targets.forward, max(-0.15, 1.2 * remaining))
                 obs = runner.get_obs(runner.actor_cfg["obs"])
                 estimated_xy, _ = actor.estimate(obs)
                 measured = torch.cat(
@@ -563,7 +595,14 @@ def main():
                             env.set_impulse(options.open_loop_impulse or 0.0)
                         else:
                             velocity = measured[0] if options.oracle_velocity else estimated_xy[0, 0]
-                            env.set_velocity_impulse(targets.forward, velocity.item())
+                            if options.terrain_aware:
+                                env.set_impulse(stair_impulse(
+                                    env.root_states[0, 0].item(), velocity.item(),
+                                    targets.forward, staircase, goal_x,
+                                    env.impulse_window_steps * env.dt, env.cfg.impulse.limit_bw_s,
+                                ))
+                            else:
+                                env.set_velocity_impulse(target_vector[0].item(), velocity.item())
                 elif not options.no_mpc:
                     planner_velocity = (
                         measured[:2] if options.oracle_velocity else estimated_xy[0]
@@ -597,12 +636,13 @@ def main():
                 rates.append(controller.current_rate[0].clone())
                 dt = env.dt
                 target_heading += targets.yaw * dt
+                forward_reference = target_vector[0].item()
                 target_xy[0] += dt * (
-                    math.cos(target_heading) * targets.forward
+                    math.cos(target_heading) * forward_reference
                     - math.sin(target_heading) * targets.lateral
                 )
                 target_xy[1] += dt * (
-                    math.sin(target_heading) * targets.forward
+                    math.sin(target_heading) * forward_reference
                     + math.cos(target_heading) * targets.lateral
                 )
                 estimated_heading += measured[2].item() * dt
@@ -703,7 +743,7 @@ def main():
                 print(f"Forward foot-force RMSE (body weights): {forward_rmse.tolist()}")
             if options.summary_json is not None:
                 summary = {
-                    "seed": args.seed,
+                    "seed": env.cfg.seed,
                     "gait": options.gait,
                     "initial_trot": options.initial_trot or options.gait == "trot",
                     "mpc": not options.no_mpc,
@@ -737,6 +777,28 @@ def main():
                         "forward_impulse_error_per_foot_bw_s",
                     ):
                         del summary[key]
+                if staircase is not None:
+                    feet = env.robot_layout.body_groups["feet"]
+                    final_x, final_y = env.root_states[0, :2].tolist()
+                    final_speed = env.root_states[0, 7:9].norm().item()
+                    top_tread = staircase[3]
+                    highest_treads = {foot: reached_treads.get(foot, 0) for foot in feet}
+                    all_feet_reached_top = all(level == top_tread for level in highest_treads.values())
+                    summary["staircase"] = {
+                        "rise_m": staircase[2],
+                        "terrain_aware": options.terrain_aware,
+                        "highest_tread_per_foot": highest_treads,
+                        "all_feet_reached_top": all_feet_reached_top,
+                        "completed": (
+                            all_feet_reached_top and not ever_terminated
+                            and abs(final_x - goal_x) <= 0.15 and abs(final_y) < 0.3
+                            and final_speed <= 0.10
+                        ),
+                        "goal_x_m": goal_x,
+                        "final_xy_m": [final_x, final_y],
+                        "final_speed_m_s": final_speed,
+                        "nonfoot_contact_substeps": dict(floor_contacts),
+                    }
                 options.summary_json.parent.mkdir(parents=True, exist_ok=True)
                 options.summary_json.write_text(json.dumps(summary, indent=2) + "\n")
                 print(f"Saved MPC summary: {options.summary_json.resolve()}")
