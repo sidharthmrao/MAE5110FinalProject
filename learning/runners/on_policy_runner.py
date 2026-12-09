@@ -48,6 +48,9 @@ class OnPolicyRunner(BaseRunner):
                 "dones": self.get_timed_out() | self.get_terminated(),
             }
         )
+        if self.actor_cfg.get("estimate_state", False):
+            transition["velocity_target"] = self.env.base_lin_vel[:, :2].clamp(-5, 5)
+            transition["grf_target"] = self.env.measured_grf.clone()
         storage.initialize(
             transition,
             self.env.num_envs,
@@ -87,6 +90,11 @@ class OnPolicyRunner(BaseRunner):
                             "critic_obs": critic_obs,
                         }
                     )
+                    if self.actor_cfg.get("estimate_state", False):
+                        transition["velocity_target"] = self.env.base_lin_vel[
+                            :, :2
+                        ].clamp(-5, 5)
+                        transition["grf_target"] = self.env.measured_grf.clone()
                     for step in range(n_policy_steps):
                         self.env.step()
                         # put reward integration here
@@ -204,6 +212,10 @@ class OnPolicyRunner(BaseRunner):
             self.alg,
             ["mean_value_loss", "mean_surrogate_loss", "learning_rate"],
         )
+        if self.actor_cfg.get("estimate_state", False):
+            logger.register_category(
+                "algorithm", self.alg, ["mean_velocity_loss", "mean_grf_loss"]
+            )
         logger.register_category("actor", self.alg.actor, ["action_std", "entropy"])
 
         logger.attach_torch_obj_to_wandb((self.alg.actor, self.alg.critic))
