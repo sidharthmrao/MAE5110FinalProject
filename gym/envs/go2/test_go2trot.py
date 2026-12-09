@@ -4,7 +4,8 @@ import torch
 import pytest
 
 from gym.envs.go2.go2trot import Go2Trot
-from gym.envs.go2.go2trot_config import Go2TrotCfg
+from gym.envs.go2.go2trot_config import Go2TrotCfg, Go2TrotStrideCfg
+from gym.envs.go2.go2trot_stride import Go2TrotStride
 
 
 def test_contact_strength_uses_each_environments_applied_total_mass():
@@ -69,3 +70,56 @@ def test_reference_reward_tracks_measured_joints_with_normalized_symmetric_error
             - 0.1
         )
         assert task._reward_reference_traj().item() == pytest.approx(expected.item())
+
+
+@pytest.mark.parametrize("landing_count, expected", [(0, 0), (1, 1), (2, 0)])
+def test_stride_reward_uses_the_command_at_liftoff_and_only_one_landing(
+    monkeypatch, landing_count, expected
+):
+    task = Go2TrotStride.__new__(Go2TrotStride)
+    task.cfg = Go2TrotStrideCfg()
+    task.dt = 0.02
+    task.device = "cpu"
+    task.num_envs = 1
+    task.feet_indices = torch.arange(4)
+    task.phase = torch.zeros(1, 1)
+    task.phase_frequency = torch.full((1, 1), 2.0)
+    task._gait_phase_offsets = torch.zeros(4)
+    task._rigid_body_pos = torch.zeros(1, 4, 3)
+    task.contact_forces = torch.zeros_like(task._rigid_body_pos)
+    monkeypatch.setattr(Go2Trot, "_init_buffers", lambda self: None)
+    task._init_buffers()
+    task._cycle_started.fill_(True)
+    task.contact_forces[..., 2] = 20
+    task._measure_step_length()
+
+    for _ in range(landing_count):
+        task.step_lengths.fill_(0.25)
+        task.contact_forces.zero_()
+        for _ in range(5):
+            task._measure_step_length()
+        task.step_lengths.fill_(0.60)
+        task._rigid_body_pos[..., 1] -= 0.25
+        task.contact_forces[..., 2] = 20
+        task._measure_step_length()
+        assert task._reward_step_length().item() == 0
+
+    task._cycle_phase.fill_(6.0)
+    duration = task._cycle_time[0, 0].item() + task.dt
+    task._measure_step_length()
+    assert task._reward_step_length().item() * task.dt / duration == pytest.approx(
+        expected
+    )
+
+
+def test_cadence_action_is_bounded_and_does_not_reset_phase():
+    task = Go2TrotStride.__new__(Go2TrotStride)
+    task.cfg = Go2TrotStrideCfg()
+    task.dt = 0.02
+    task.phase = torch.full((2, 1), 0.4)
+    task.phase_frequency = torch.full((2, 1), 2.0)
+    task.cadence_action = torch.tensor([[-5.0], [5.0]])
+    task._pre_decimation_step()
+    assert 1.0 < task.phase_frequency[0].item() < 2.0
+    assert 2.0 < task.phase_frequency[1].item() < 3.0
+    torch.testing.assert_close(task.phase, torch.full((2, 1), 0.4))

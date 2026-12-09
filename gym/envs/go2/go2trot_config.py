@@ -198,3 +198,36 @@ class Go2TrotRunnerCfg(Go2RunnerCfg):
     class runner(Go2RunnerCfg.runner):
         experiment_name = "go2trot"
         max_iterations = 500
+
+
+class Go2TrotStrideCfg(Go2TrotCfg):
+    class control(Go2TrotCfg.control):
+        cadence_time_constant = 0.20  # seconds
+
+    class commands(Go2TrotCfg.commands):
+        max_step_length = 0.65  # metres, per foot
+        # Nominal foot locations relative to the trunk for sampling turning commands.
+        nominal_foot_xy = [[0.20, 0.13], [0.20, -0.13], [-0.20, 0.13], [-0.20, -0.13]]
+
+    class reward_settings(Go2TrotCfg.reward_settings):
+        step_length_tolerance = 0.08  # metres
+        min_swing_time = 0.06  # seconds
+
+    class scaling(Go2TrotCfg.scaling):
+        step_lengths = 0.65
+
+
+class Go2TrotStrideRunnerCfg(Go2TrotRunnerCfg):
+    class actor(Go2TrotRunnerCfg.actor):
+        obs = Go2TrotRunnerCfg.actor.obs + ["step_lengths"]
+        actions = Go2TrotRunnerCfg.actor.actions + ["cadence_action"]
+
+    class critic(Go2TrotRunnerCfg.critic):
+        obs = Go2TrotRunnerCfg.critic.obs + ["step_lengths"]
+
+        class reward(Go2TrotRunnerCfg.critic.reward):
+            class weights(Go2TrotRunnerCfg.critic.reward.weights):
+                step_length = 2.0
+
+    class runner(Go2TrotRunnerCfg.runner):
+        experiment_name = "go2trot_stride"

@@ -132,7 +132,7 @@ def _(mo):
     mo.md("""
     ## 1 Setup
 
-    This notebook defaults to training `go2trot` on the `dev-go2trot-oscillators` branch.
+    This notebook defaults to training `go2trot_stride` on the `dev-go2trot-oscillators` branch.
     """)
     return
 
@@ -284,7 +284,7 @@ def _(mo, wandb_key, subprocess, REPO, ENV):
 @app.cell
 def _():
     # --- edit, run this cell, then **run the next one** --------------------------
-    TASK = "go2trot"
+    TASK = "go2trot_stride"
     DEVICE = "cuda:0"  # specifies which GPU to use - do not edit this line unless you know what this means!
     NUM_ENVS = 512
     MAX_ITERATIONS = 2000
@@ -488,6 +488,7 @@ def _(latest_log, training_chart, training_rows):
             ("Linear velocity", "#2563eb", "tracking_lin_vel"),
             ("Angular velocity", "#d97706", "tracking_ang_vel"),
             ("Trot support", "#059669", "trot_support"),
+            ("Step length", "#7c3aed", "step_length"),
         )
         if (points := _metric(f"rewards/{key}"))
     ]

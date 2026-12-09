@@ -24,7 +24,7 @@ natural U/O pair collides with vsim's step toggle:
      N M             N / M   yaw left / right
                      R       reset envs
                      Esc     quit (or close the window)
-                     Up/Down up / down (command effects: student TODO)
+                     Up/Down longer / shorter swing distance (with go2trot_stride)
 
 GLFW (MuJoCo) uses ASCII codes for letter keys, so `ord(letter)` is the
 keycode. Each viewer adapter translates named special keys such as UP/DOWN
@@ -53,7 +53,6 @@ HELP_LINES = (
     "  I/K           forward / back",
     "  J/L           strafe left / strafe right",
     "  N/M           yaw left / yaw right",
-    "  Up/Down       up / down (command effects: student TODO)",
     "  R             reset envs",
     "  Esc / window  quit",
     "  commands step in 1/5 increments of max",
@@ -79,8 +78,9 @@ class TeleopCommands:
         self.max_vel_yaw = 2.0
         self.increment_yaw = self.max_vel_yaw * 0.2
 
-        env.commands[:] = 0.0
-        env.commands[:, 0] = 1.0  # seed forward velocity so motion is visible
+        if not getattr(env, "playback_commands", False):
+            env.commands[:] = 0.0
+            env.commands[:, 0] = 1.0  # seed forward velocity so motion is visible
         if hasattr(env.cfg, "commands"):
             env.cfg.commands.resampling_time = env.max_episode_length_s + 1
 
@@ -101,6 +101,11 @@ class TeleopCommands:
             c[:, 2] = torch.clamp(c[:, 2] + self.increment_yaw, max=self.max_vel_yaw)
         elif action == "yaw_right":
             c[:, 2] = torch.clamp(c[:, 2] - self.increment_yaw, min=-self.max_vel_yaw)
+        elif action in ("up", "down"):
+            if hasattr(self.env, "step_lengths"):
+                increment = 0.025 if action == "up" else -0.025
+                maximum = self.env.cfg.commands.max_step_length
+                self.env.step_lengths.add_(increment).clamp_(0, maximum)
         elif action == "reset":
             self.env.timed_out[:] = True
             self.env.reset()
@@ -112,4 +117,6 @@ class TeleopCommands:
         print(f"Keyboard teleop ({viewer_name})")
         for line in HELP_LINES:
             print(line)
+        if hasattr(self.env, "step_lengths"):
+            print("  Up/Down       increase / decrease swing distances by 2.5 cm")
         print("______________________________________________________________")

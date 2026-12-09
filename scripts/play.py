@@ -10,6 +10,7 @@ Supports MuJoCo CPU/Warp and optional VSim checkpoints.
 """
 
 import argparse
+import math
 import random
 
 import torch
@@ -72,7 +73,29 @@ def get_play_args(argv=None):
         "gym/utils/interfaces/MujocoKeyboardInterface.py for key bindings). "
         "Use --no-keyboard to disable.",
     )
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--velocity",
+        type=float,
+        nargs=3,
+        metavar=("VX", "VY", "YAW"),
+        help="Initial go2trot_stride velocity command in m/s, m/s, rad/s.",
+    )
+    parser.add_argument(
+        "--step-length",
+        type=float,
+        nargs="+",
+        metavar="METRES",
+        help="go2trot_stride swing distance, one value for all feet "
+        "or four in FL FR RL RR order.",
+    )
+    args = parser.parse_args(argv)
+    if args.task != "go2trot_stride" and (args.velocity or args.step_length):
+        parser.error("--velocity and --step-length require --task go2trot_stride")
+    if args.velocity and not all(map(math.isfinite, args.velocity)):
+        parser.error("--velocity values must be finite")
+    if args.step_length and len(args.step_length) not in (1, 4):
+        parser.error("--step-length takes one or four distances")
+    return args
 
 
 def setup(args):
@@ -96,6 +119,11 @@ def setup(args):
     env_cfg.init_state.reset_mode = "reset_to_basic"
     if hasattr(env_cfg, "viewer"):
         env_cfg.viewer.show_ui = args.viewer_ui
+    if args.task == "go2trot_stride":
+        lengths = args.step_length or [0.25]
+        maximum = env_cfg.commands.max_step_length
+        if not all(0 <= length <= maximum for length in lengths):
+            raise ValueError(f"Step lengths must be between 0 and {maximum:g} metres.")
 
     if args.seed is not None:
         env_cfg.seed = args.seed
@@ -124,6 +152,8 @@ def setup(args):
         headless=args.headless,
         backend=args.backend,
     )
+    if args.task == "go2trot_stride":
+        env.set_playback_commands(args.velocity or [0.8, 0.0, 0.0], lengths)
 
     runner = task_registry.make_alg_runner(env, train_cfg)
     runner.switch_to_eval()
