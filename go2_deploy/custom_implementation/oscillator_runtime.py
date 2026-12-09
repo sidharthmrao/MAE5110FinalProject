@@ -19,6 +19,11 @@ from go2_deploy.policy_bundle import (
 )
 from go2_deploy.rl_controller import RLController, resolve_checkpoint, resolve_run_dir
 from go2_deploy.state import State
+from gym.utils.go2_phase_feedback import (
+    GRF_GAIN_HZ_PER_BW,
+    MAX_CADENCE_FRACTION,
+    stance_phase_rate,
+)
 from gym.utils.helpers import select_model
 
 
@@ -380,6 +385,7 @@ class SwingOscillatorConfig(_OscillatorExport, CustomConfig):
         return {
             "phase": phase,
             "phase_obs": torch.cat((phase.sin(), phase.cos())),
+            "phase_frequency": torch.full_like(phase, self.phase_frequency),
             "proprio_history": torch.zeros(336),
             "last_osc_update_t": None,
         }
@@ -393,10 +399,19 @@ class SwingOscillatorConfig(_OscillatorExport, CustomConfig):
         if not math.isfinite(t) or not 0.0 <= dt <= 0.1:
             raise ValueError("Invalid swing oscillator update interval")
 
-        rate = controller.cfg.phase_frequency
-        phase = (controller.phase + math.tau * rate * dt).remainder(math.tau)
+        phase = (
+            controller.phase + math.tau * controller.phase_frequency * dt
+        ).remainder(math.tau)
         controller.phase = phase
         controller.phase_obs = torch.cat((phase.sin(), phase.cos()))
+        load = (
+            torch.zeros_like(phase)
+            if last_t is None
+            else controller.rl_controller.last_grf
+        )
+        controller.phase_frequency = stance_phase_rate(
+            phase, controller.cfg.phase_frequency, load
+        )
         controller.last_osc_update_t = t
 
         msg = controller.last_lowstate_msg
@@ -423,9 +438,7 @@ class SwingOscillatorConfig(_OscillatorExport, CustomConfig):
     def get_custom_obs_pieces(self):
         return {
             "phase_obs": lambda c, _: c.phase_obs,
-            "phase_frequency": lambda c, _: c.phase.new_full(
-                (4,), c.cfg.phase_frequency
-            ),
+            "phase_frequency": lambda c, _: c.phase_frequency,
             "proprio_history": lambda c, _: c.proprio_history,
             "swing_length_command": lambda c, _: c.phase.new_full(
                 (4,), self.swing_length_m
@@ -486,12 +499,18 @@ class OscillatorActor(nn.Module):
 
 
 def _oscillator_metadata(cfg):
-    return {
+    meta = {
         "ctrl_freq": cfg.ctrl_freq,
         "phase_frequency": cfg.phase_frequency,
         "exp_moving_avg": cfg.exp_moving_avg,
         "has_state_estimator": True,
     }
+    if cfg.task_name == "go2osc_swing":
+        meta["phase_feedback"] = {
+            "gain_hz_per_bw": GRF_GAIN_HZ_PER_BW,
+            "max_cadence_fraction": MAX_CADENCE_FRACTION,
+        }
+    return meta
 
 
 def bundle_fields(cfg):

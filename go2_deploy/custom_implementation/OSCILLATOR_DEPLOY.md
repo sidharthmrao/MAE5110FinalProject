@@ -22,6 +22,9 @@ Use a freshly trained checkpoint from this branch; the swing-height input has
 been removed. Training rewards a fixed 0.4 m/s forward speed and samples a
 shared 16–26 cm swing distance. Nominal cadence is 0.4 divided by distance
 in meters. Deployment starts with a 20 cm distance command (2 Hz).
+Per-foot vertical GRF corrects the phase rate by at most 20% of nominal.
+Training uses measured load; deployment uses the estimator from the previous
+control step. Train a new checkpoint with the feedback on before deployment.
 
 The bundle carries the task, so the deploy helper does not need `--task`.
 Stop any old deploy session before relaunching. For the signed waveform policy,

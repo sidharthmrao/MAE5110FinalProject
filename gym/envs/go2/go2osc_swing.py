@@ -7,6 +7,7 @@ import torch.nn.functional as F
 
 from gym.envs.go2.go2osc import Go2Osc
 from gym.envs.go2.go2_oscillators import desired_force
+from gym.utils.go2_phase_feedback import stance_phase_rate
 from gym.utils.sampling import masked_update
 from gym.utils.torch_quat import quat_apply
 
@@ -59,9 +60,15 @@ class Go2OscSwing(Go2Osc):
         self.measured_grf = self._vertical_grndforce()
         self.target_grf = desired_force(self.phase, self.cfg.osc.amplitude)
         self.phase_obs = torch.cat((self.phase.sin(), self.phase.cos()), dim=1)
-        # The initial reset calls this before sampling the first command.
+
+    def _update_phase_rate(self, reset_mask=None):
         length = self.swing_length_command.clamp_min(self.cfg.swing.length_range_m[0])
-        self.phase_frequency.copy_(self.cfg.swing.forward_speed_mps / length)
+        nominal = self.cfg.swing.forward_speed_mps / length
+        rate = stance_phase_rate(self.phase, nominal, self.measured_grf)
+        if reset_mask is None:
+            self.phase_frequency.copy_(rate)
+        else:
+            masked_update(self.phase_frequency, rate, reset_mask)
 
     def _vertical_grndforce(self):
         return super()._vertical_grndforce().clamp_max(3.0)
@@ -102,6 +109,8 @@ class Go2OscSwing(Go2Osc):
             frame = torch.where(stale, self.proprio_history[:, :42], frame)
         self.proprio_history = self.proprio_history.roll(42, dims=1)
         self.proprio_history[:, :42] = frame
+        # Refresh the load correction once per policy step.
+        self._update_phase_rate()
 
     def _reset_swing_commands(self, reset_mask):
         if self.manual_swing_length is None:
@@ -121,7 +130,7 @@ class Go2OscSwing(Go2Osc):
             raise ValueError(f"Expected swing length between {lo:g} and {hi:g} m")
         self.manual_swing_length = float(length)
         self.swing_length_command.fill_(self.manual_swing_length)
-        self._update_oscillator_observations()
+        self._update_phase_rate()
 
     def _foot_tip_offset(self):
         rotation = self._rigid_body_quat[:, self.feet_indices]
@@ -146,6 +155,7 @@ class Go2OscSwing(Go2Osc):
         )
         self._reset_swing_commands(reset_mask)
         self._update_oscillator_observations()
+        self._update_phase_rate(reset_mask)
 
     def _pre_decimation_step(self):
         super()._pre_decimation_step()
