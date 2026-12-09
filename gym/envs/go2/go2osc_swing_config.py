@@ -1,4 +1,4 @@
-"""Task and runner settings for the fixed-trot swing policy."""
+"""Task and runner settings for the distance-commanded trot policy."""
 
 from gym.envs.go2.go2_config import Go2Cfg, Go2RunnerCfg
 from gym.envs.go2.go2osc_config import Go2OscCfg
@@ -33,21 +33,21 @@ class Go2OscSwingCfg(Go2OscCfg):
             link_mass_scale_range = [0.85, 1.15]
 
     class swing:
-        height_range_m = (0.03, 0.09)
-        length_range_m = (0.12, 0.28)
-        height_tolerance_m = 0.035
+        length_range_m = (0.16, 0.26)
+        forward_speed_mps = 0.4
+        speed_tolerance_mps = 0.2
         length_tolerance_m = 0.10
-        height_huber_delta_m = 0.05
         length_huber_delta_m = 0.10
         tracking_loss_scale = 1.5
         # Bottom of the collision sphere in the flat-ground contact direction.
         foot_center_offset_m = (-0.002, 0.0, 0.0)
         foot_radius_m = 0.022
         contact_threshold_bw = 0.05
+        contact_release_bw = 0.025
+        min_air_time_s = 0.04
         slip_speed_m_s = 0.25
 
     class scaling(Go2OscCfg.scaling):
-        swing_height_command = 0.05
         swing_length_command = 0.20
 
 
@@ -59,7 +59,6 @@ class Go2OscSwingRunnerCfg(Go2RunnerCfg):
             "phase_obs",
             "phase_frequency",
             "proprio_history",
-            "swing_height_command",
             "swing_length_command",
         ]
 
@@ -68,7 +67,6 @@ class Go2OscSwingRunnerCfg(Go2RunnerCfg):
             "phase_obs",
             "phase_frequency",
             "measured_grf",
-            "swing_height_command",
             "swing_length_command",
         ]
 
@@ -78,12 +76,11 @@ class Go2OscSwingRunnerCfg(Go2RunnerCfg):
                 yaw_drift = 4.0
                 collision = 2.0
                 min_base_height = 1.0
-                tracking_lin_vel = 0.0
+                tracking_lin_vel = 2.0
                 tracking_ang_vel = 0.0
                 ang_vel_xy = 0.0
                 orientation = 0.75
                 alive = 3.0
-                swing_height = 1.5
                 swing_length = 2.0
                 foot_slip = 1.5
                 gait_contact = 1.0

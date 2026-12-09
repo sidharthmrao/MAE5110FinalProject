@@ -333,16 +333,18 @@ class SignedOscillatorConfig(_OscillatorExport, CustomConfig):
 
 class SwingOscillatorConfig(_OscillatorExport, CustomConfig):
     task_name = "go2osc_swing"
-    policy_run = ("go2osc_swing", "Dec07_10-38-54_go2osc_swing", 1700)
     ctrl_freq = 50
-    phase_frequency = 2.0
     kp = 20.0
     kd = 0.5
     exp_moving_avg = False
     default_dof_pos = [0.0, 0.66, -1.36] * 4
     command_limits = {"lin_vel_x": 0.0, "lin_vel_y": 0.0, "yaw_vel": 0.0}
-    swing_height_m = 0.05
+    forward_speed_mps = 0.4
     swing_length_m = 0.20
+
+    @property
+    def phase_frequency(self):
+        return self.forward_speed_mps / self.swing_length_m
 
     obs_vector = [
         "base_ang_vel",
@@ -353,14 +355,12 @@ class SwingOscillatorConfig(_OscillatorExport, CustomConfig):
         "phase_obs",
         "phase_frequency",
         "proprio_history",
-        "swing_height_command",
         "swing_length_command",
     ]
     custom_obs_sizes = {
         "phase_obs": 8,
         "phase_frequency": 4,
         "proprio_history": 336,
-        "swing_height_command": 4,
         "swing_length_command": 4,
     }
 
@@ -369,7 +369,6 @@ class SwingOscillatorConfig(_OscillatorExport, CustomConfig):
         dof_pos_obs = [1.0472, 2.53075, 0.94247] * 4
         dof_vel = [2.0, 2.0, 4.0] * 4
         dof_pos_target = [0.2, 0.3, 0.3] * 4
-        swing_height_command = 0.05
         swing_length_command = 0.20
 
     def get_custom_buffers_dict(self):
@@ -428,9 +427,6 @@ class SwingOscillatorConfig(_OscillatorExport, CustomConfig):
                 (4,), c.cfg.phase_frequency
             ),
             "proprio_history": lambda c, _: c.proprio_history,
-            "swing_height_command": lambda c, _: c.phase.new_full(
-                (4,), self.swing_height_m
-            ),
             "swing_length_command": lambda c, _: c.phase.new_full(
                 (4,), self.swing_length_m
             ),

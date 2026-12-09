@@ -7,18 +7,21 @@ the 12 joint actions in the same bundle.
 From the repo root on your computer:
 
 ```bash
+uv run --frozen --extra gpu python scripts/train.py --task go2osc_swing \
+  --backend mujoco --device cuda:0 --num_envs 64 --headless \
+  --disable_wandb --run_name variable_stance
+
 uv run --frozen python scripts/export_go2_policy.py \
-  --task go2osc_swing --name go2osc_swing \
-  --checkpoint logs/go2osc_swing/Dec07_10-38-54_go2osc_swing/model_1700.pt
+  --task go2osc_swing --name variable_stance --run_name <training_run>
 
 uv run --frozen python scripts/deploy_go2_remote.py \
-  --bundle logs/policies/go2osc_swing --host unitree@192.168.123.18
+  --bundle logs/policies/variable_stance --host unitree@192.168.123.18
 ```
 
-Replace the checkpoint path and robot address for your run. For a saved
-training run, use `--run_name <run>` with an optional checkpoint iteration
-(e.g. `--checkpoint 1700`). Without either option, the exporter uses the latest
-checkpoint for the task.
+Use a freshly trained checkpoint from this branch; the swing-height input has
+been removed. Training rewards a fixed 0.4 m/s forward speed and samples a
+shared 16–26 cm swing distance. Nominal cadence is 0.4 divided by distance
+in meters. Deployment starts with a 20 cm distance command (2 Hz).
 
 The bundle carries the task, so the deploy helper does not need `--task`.
 Stop any old deploy session before relaunching. For the signed waveform policy,
