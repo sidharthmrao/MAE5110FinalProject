@@ -1,5 +1,6 @@
 import torch
 
+from gym.utils.go2_trot_phase import encode_leg_phases
 from gym.utils.sampling import torch_rand_float
 from gym.utils.sampling import masked_update
 
@@ -27,6 +28,9 @@ class Go2Trot(LeggedRobot):
         )
         self.gait_reference = torch.zeros_like(self.dof_pos_target)
         foot_names = self.robot_layout.body_groups["feet"]
+        self.leg_phase_obs = torch.zeros(
+            self.num_envs, 2 * len(foot_names), dtype=torch.float, device=self.device
+        )
         phase_offsets = self.cfg.control.gait_phase_offsets
         self._gait_phase_offsets = (
             2
@@ -37,7 +41,6 @@ class Go2Trot(LeggedRobot):
                 device=self.device,
             )
         )
-        self._gait_dof_phase_offsets = self._gait_phase_offsets.repeat_interleave(3)
         self._gait_joint_offsets = torch.tensor(
             self.cfg.control.gait_joint_offsets,
             dtype=torch.float,
@@ -54,9 +57,10 @@ class Go2Trot(LeggedRobot):
     def _update_phase_observation(self):
         self.phase_obs[:, 0:1] = torch.sin(self.phase)
         self.phase_obs[:, 1:2] = torch.cos(self.phase)
+        self.leg_phase_obs[:] = encode_leg_phases(self._leg_phases())
 
     def _update_gait_reference(self):
-        joint_phase = self.phase + self._gait_dof_phase_offsets.unsqueeze(0)
+        joint_phase = self._leg_phases().repeat_interleave(3, dim=1)
         self.gait_reference[:] = (
             self._gait_joint_offsets
             + self._gait_joint_amplitudes * torch.sin(joint_phase)

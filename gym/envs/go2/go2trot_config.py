@@ -1,4 +1,5 @@
 from gym.envs.go2.go2_config import Go2Cfg, Go2RunnerCfg
+from gym.utils.go2_trot_phase import TROT_PHASE_OFFSETS
 
 
 class Go2TrotCfg(Go2Cfg):
@@ -42,12 +43,7 @@ class Go2TrotCfg(Go2Cfg):
         gait_freq = [1.0, 3.0]  # oscillator frequency range [Hz]
         # Cycle offsets define a trot: front-left/rear-right move together,
         # half a cycle away from front-right/rear-left.
-        gait_phase_offsets = {
-            "FL_foot": 0.0,
-            "FR_foot": 0.5,
-            "RL_foot": 0.5,
-            "RR_foot": 0.0,
-        }
+        gait_phase_offsets = TROT_PHASE_OFFSETS.copy()
         # Canonical order is FL, FR, RL, RR; hip, thigh, calf within each leg.
         # q_ref = offset + amplitude * sin(phase + leg_phase).
         # Reward-only offsets from default_dof_pos, never added to PD targets.
@@ -118,7 +114,7 @@ class Go2TrotRunnerCfg(Go2RunnerCfg):
             "dof_pos_obs",
             "dof_vel",
             "dof_pos_target",
-            "phase_obs",
+            "leg_phase_obs",
             "phase_frequency",
         ]
         normalize_obs = False
@@ -150,7 +146,7 @@ class Go2TrotRunnerCfg(Go2RunnerCfg):
             "dof_pos_obs",
             "dof_vel",
             "dof_pos_target",
-            "phase_obs",
+            "leg_phase_obs",
             "phase_frequency",
         ]
         normalize_obs = False
@@ -173,7 +169,7 @@ class Go2TrotRunnerCfg(Go2RunnerCfg):
                 action_rate2 = 0.05
                 trot_support = 3.0
                 swing_contact = 3.0
-                reference_traj = 3.0
+                reference_traj = 1.5
 
             class termination_weight:
                 termination = 0.01

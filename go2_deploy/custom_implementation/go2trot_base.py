@@ -2,6 +2,7 @@ import math
 import torch
 
 from go2_deploy.custom_implementation.custom_config import CustomConfig
+from gym.utils.go2_trot_phase import TROT_PHASE_OFFSETS, encode_leg_phases
 
 
 # Example implementation of the CustomConfig interface for the go2trot task
@@ -16,13 +17,14 @@ class Go2TrotBase(CustomConfig):
         "dof_pos_obs",
         "dof_vel",
         "dof_pos_target",
-        "phase_obs",
+        "leg_phase_obs",
         "phase_frequency",
     ]
 
     # Length of observation vector piece (dimensions)
     custom_obs_sizes = {
         "phase_obs": 2,
+        "leg_phase_obs": 8,
         "phase_frequency": 1,
     }
 
@@ -47,6 +49,9 @@ class Go2TrotBase(CustomConfig):
         buffer_dict = {
             "phase_frequency": 2.0,
             "phase": 0.0,
+            "leg_phase_offsets": 2
+            * torch.pi
+            * torch.tensor(list(TROT_PHASE_OFFSETS.values())),
             "test_tensor": test_tensor,
         }
 
@@ -63,6 +68,7 @@ class Go2TrotBase(CustomConfig):
     def get_custom_obs_pieces(self):
         obs_pieces = {
             "phase_obs": self._get_obs_phase_obs,
+            "leg_phase_obs": self._get_obs_leg_phase_obs,
             "phase_frequency": self._get_obs_phase_frequency,
         }
         return obs_pieces
@@ -72,6 +78,13 @@ class Go2TrotBase(CustomConfig):
     def _get_obs_phase_obs(main_controller, lowstate_msg):
         phase = torch.tensor([main_controller.phase])
         return torch.tensor([torch.sin(phase), torch.cos(phase)])
+
+    @staticmethod
+    def _get_obs_leg_phase_obs(main_controller, lowstate_msg):
+        phases = (main_controller.phase + main_controller.leg_phase_offsets) % (
+            2 * torch.pi
+        )
+        return encode_leg_phases(phases)
 
     # Return the phase frequency observation piece
     @staticmethod

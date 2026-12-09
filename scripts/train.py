@@ -8,6 +8,9 @@ The selected backend is MuJoCo CPU/Warp or optional VSim.
 """
 
 import argparse
+import os
+
+import wandb
 
 from gym.utils.task_registry import task_registry
 from gym.utils.helpers import randomize_episode_counters, set_seed
@@ -86,6 +89,11 @@ def make_train_parser():
     parser.add_argument("--disable_wandb", action="store_true", default=False)
     parser.add_argument("--wandb_project", type=str, default=None)
     parser.add_argument("--wandb_entity", type=str, default=None)
+    parser.add_argument(
+        "--wandb_log_final_model",
+        action="store_true",
+        help="Upload the final checkpoint as a model artifact on the training W&B run.",
+    )
     return parser
 
 
@@ -154,6 +162,8 @@ def setup(args=None, env_cfg=None, train_cfg=None):
     # wandb
     wandb_helper = wandb_singleton.WandbSingleton()
     wandb_helper.setup_wandb(env_cfg=env_cfg, train_cfg=train_cfg, args=args)
+    if args.wandb_log_final_model and not wandb_helper.is_wandb_enabled():
+        raise ValueError("--wandb_log_final_model requires W&B to be enabled")
 
     # Build the environment using the selected backend.
     env = task_registry.make_env(
@@ -178,12 +188,33 @@ def setup(args=None, env_cfg=None, train_cfg=None):
     return train_cfg, policy_runner
 
 
-def train(train_cfg, policy_runner):
+def train(train_cfg, policy_runner, *, log_final_model_to_wandb=False):
     wandb_helper = wandb_singleton.WandbSingleton()
-    policy_runner.learn()
-    wandb_helper.close_wandb()
+    try:
+        policy_runner.learn()
+        if log_final_model_to_wandb:
+            checkpoint = os.path.join(train_cfg.log_dir, f"model_{policy_runner.it}.pt")
+            if not os.path.isfile(checkpoint):
+                raise FileNotFoundError(f"Final checkpoint was not saved: {checkpoint}")
+            if wandb.run is None:
+                raise RuntimeError("Final checkpoint upload requires an active W&B run")
+            artifact = wandb.Artifact(
+                name=f"model-{wandb.run.id}",
+                type="model",
+                metadata={"iteration": policy_runner.it},
+            )
+            artifact.add_file(checkpoint)
+            wandb.run.log_artifact(artifact).wait()
+            print(f"Uploaded final checkpoint to W&B: {checkpoint}")
+    finally:
+        wandb_helper.close_wandb()
 
 
 if __name__ == "__main__":
-    train_cfg, policy_runner = setup()
-    train(train_cfg=train_cfg, policy_runner=policy_runner)
+    args = get_train_args()
+    train_cfg, policy_runner = setup(args)
+    train(
+        train_cfg=train_cfg,
+        policy_runner=policy_runner,
+        log_final_model_to_wandb=args.wandb_log_final_model,
+    )
