@@ -24,7 +24,7 @@ natural U/O pair collides with vsim's step toggle:
      N M             N / M   yaw left / right
                      R       reset envs
                      Esc     quit (or close the window)
-                     Up/Down up / down (command effects: student TODO)
+                     Up/Down adjust gait frequency in go2osc
 
 GLFW (MuJoCo) uses ASCII codes for letter keys, so `ord(letter)` is the
 keycode. Each viewer adapter translates named special keys such as UP/DOWN
@@ -53,7 +53,6 @@ HELP_LINES = (
     "  I/K           forward / back",
     "  J/L           strafe left / strafe right",
     "  N/M           yaw left / yaw right",
-    "  Up/Down       up / down (command effects: student TODO)",
     "  R             reset envs",
     "  Esc / window  quit",
     "  commands step in 1/5 increments of max",
@@ -68,6 +67,10 @@ class TeleopCommands:
 
     def __init__(self, env):
         self.env = env
+        self.osc = getattr(env.cfg, "osc", None)
+        self.has_gait_frequency = hasattr(env, "phase_frequency") and hasattr(
+            self.osc, "frequency_step"
+        )
 
         self.max_vel_forward = 4.0
         self.max_vel_backward = -1.0
@@ -80,7 +83,7 @@ class TeleopCommands:
         self.increment_yaw = self.max_vel_yaw * 0.2
 
         env.commands[:] = 0.0
-        env.commands[:, 0] = 1.0  # seed forward velocity so motion is visible
+        env.commands[:, 0] = 0.5 if self.has_gait_frequency else 1.0
         if hasattr(env.cfg, "commands"):
             env.cfg.commands.resampling_time = env.max_episode_length_s + 1
 
@@ -101,6 +104,13 @@ class TeleopCommands:
             c[:, 2] = torch.clamp(c[:, 2] + self.increment_yaw, max=self.max_vel_yaw)
         elif action == "yaw_right":
             c[:, 2] = torch.clamp(c[:, 2] - self.increment_yaw, min=-self.max_vel_yaw)
+        elif action in ("up", "down"):
+            if self.has_gait_frequency:
+                direction = 1 if action == "up" else -1
+                low, high = self.osc.frequency_range
+                self.env.phase_frequency.add_(direction * self.osc.frequency_step)
+                self.env.phase_frequency.clamp_(low, high)
+                print(f"Gait frequency: {self.env.phase_frequency[0, 0].item():.2f} Hz")
         elif action == "reset":
             self.env.timed_out[:] = True
             self.env.reset()
@@ -112,4 +122,7 @@ class TeleopCommands:
         print(f"Keyboard teleop ({viewer_name})")
         for line in HELP_LINES:
             print(line)
+        if self.has_gait_frequency:
+            step = self.osc.frequency_step
+            print(f"  Up/Down       gait frequency (+/- {step:g} Hz)")
         print("______________________________________________________________")
