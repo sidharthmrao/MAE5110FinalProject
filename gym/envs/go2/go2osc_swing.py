@@ -7,7 +7,6 @@ import torch.nn.functional as F
 
 from gym.envs.go2.go2osc import Go2Osc
 from gym.envs.go2.go2_oscillators import desired_force
-from gym.utils.go2_phase_feedback import stance_phase_rate
 from gym.utils.sampling import masked_update
 from gym.utils.torch_quat import quat_apply
 
@@ -43,7 +42,12 @@ class Go2OscSwing(Go2Osc):
         self.min_air_steps = math.ceil(
             swing.min_air_time_s * self.cfg.control.decimation / self.dt
         )
+        self.timing_centers = self.phase.new_tensor((math.pi, 0.0))
+        self.timing_half_window = math.radians(swing.timing_window_deg)
+        self.timing_quality = self.phase.new_zeros((*self.phase.shape, 2))
+        self.timing_active = torch.zeros_like(self.timing_quality, dtype=torch.bool)
         self.length_cost = torch.zeros_like(self.phase[:, 0])
+        self.timing_cost = torch.zeros_like(self.length_cost)
         self.slip_cost = torch.zeros_like(self.length_cost)
         self.contact_cost = torch.zeros_like(self.length_cost)
 
@@ -63,8 +67,7 @@ class Go2OscSwing(Go2Osc):
 
     def _update_phase_rate(self, reset_mask=None):
         length = self.swing_length_command.clamp_min(self.cfg.swing.length_range_m[0])
-        nominal = self.cfg.swing.forward_speed_mps / length
-        rate = stance_phase_rate(self.phase, nominal, self.measured_grf)
+        rate = self.cfg.swing.forward_speed_mps / length
         if reset_mask is None:
             self.phase_frequency.copy_(rate)
         else:
@@ -109,8 +112,6 @@ class Go2OscSwing(Go2Osc):
             frame = torch.where(stale, self.proprio_history[:, :42], frame)
         self.proprio_history = self.proprio_history.roll(42, dims=1)
         self.proprio_history[:, :42] = frame
-        # Refresh the load correction once per policy step.
-        self._update_phase_rate()
 
     def _reset_swing_commands(self, reset_mask):
         if self.manual_swing_length is None:
@@ -149,6 +150,8 @@ class Go2OscSwing(Go2Osc):
         self.in_contact[reset_mask] = False
         self.full_swing[reset_mask] = False
         self.air_steps[reset_mask] = 0
+        self.timing_quality[reset_mask] = 0.0
+        self.timing_active[reset_mask] = False
 
         masked_update(
             self.proprio_history, self._proprio_frame().repeat(1, 8), reset_mask
@@ -160,6 +163,7 @@ class Go2OscSwing(Go2Osc):
     def _pre_decimation_step(self):
         super()._pre_decimation_step()
         self.length_cost.zero_()
+        self.timing_cost.zero_()
         self.slip_cost.zero_()
         self.contact_cost.zero_()
 
@@ -168,7 +172,7 @@ class Go2OscSwing(Go2Osc):
         super()._post_physics_step()
         offset = self._foot_tip_offset()
         tip = self._rigid_body_pos[:, self.feet_indices] + offset
-        self._score_swing(tip[..., :2])
+        self._score_swing(tip[..., :2], previous_phase)
 
         foot_velocity = self._rigid_body_lin_vel[:, self.feet_indices]
         angular_velocity = self._rigid_body_ang_vel[:, self.feet_indices]
@@ -186,7 +190,7 @@ class Go2OscSwing(Go2Osc):
         mismatch = torch.where(sine >= 0, 1 - contact_strength, contact_strength)
         self.contact_cost.add_((sine.abs() * mismatch).mean(dim=1))
 
-    def _score_swing(self, foot_xy):
+    def _score_swing(self, foot_xy, previous_phase):
         cfg = self.cfg.swing
         # Use hysteresis on vertical load to detect physical liftoff and touchdown.
         contact = torch.where(
@@ -223,7 +227,34 @@ class Go2OscSwing(Go2Osc):
         self.length_cost.add_(
             self.swing_tracking_loss_scale * (cost * scored).mean(dim=1)
         )
+        self._score_contact_timing(previous_phase, liftoff, scored)
         self.full_swing &= ~touchdown
+
+    def _score_contact_timing(self, previous_phase, liftoff, touchdown):
+        # The two clocks are centered on liftoff (pi) and touchdown (0/2pi).
+        # Use wrapped phase differences so the touchdown window spans the wrap.
+        before = previous_phase.unsqueeze(-1)
+        after = self.phase.unsqueeze(-1)
+        advance = (after - before).remainder(math.tau)
+        width = self.timing_half_window
+        until_start = (self.timing_centers - width - before).remainder(math.tau)
+        until_end = (self.timing_centers + width - before).remainder(math.tau)
+        starts = (until_start > 0) & (until_start <= advance)
+        ends = (until_end > 0) & (until_end <= advance)
+
+        self.timing_quality.masked_fill_(starts, 0.0)
+        self.timing_active |= starts
+        error = (after - self.timing_centers + math.pi).remainder(math.tau) - math.pi
+        quality = (1.0 - error.abs() / width).clamp_min(0.0)
+        happened = torch.stack((liftoff, touchdown), dim=-1) & self.timing_active
+        self.timing_quality.copy_(
+            torch.maximum(self.timing_quality, quality * happened)
+        )
+        # An entirely missed window costs one even when there was no event.
+        penalty = (1.0 - self.timing_quality) * (ends & self.timing_active)
+        period = self.phase_frequency.reciprocal()
+        self.timing_cost.add_((penalty.mean(dim=-1) * period / self.dt).mean(dim=1))
+        self.timing_active &= ~ends
 
     @staticmethod
     def _swing_loss(error, delta=1.0):
@@ -251,6 +282,9 @@ class Go2OscSwing(Go2Osc):
 
     def _reward_swing_length(self):
         return -self.length_cost
+
+    def _reward_swing_timing(self):
+        return -self.timing_cost
 
     def _reward_foot_slip(self):
         return -self.slip_cost / self.cfg.control.decimation

@@ -45,6 +45,7 @@ class Go2OscSwingCfg(Go2OscCfg):
         contact_threshold_bw = 0.05
         contact_release_bw = 0.025
         min_air_time_s = 0.04
+        timing_window_deg = 30.0
         slip_speed_m_s = 0.25
 
     class scaling(Go2OscCfg.scaling):
@@ -82,6 +83,7 @@ class Go2OscSwingRunnerCfg(Go2RunnerCfg):
                 orientation = 0.75
                 alive = 3.0
                 swing_length = 2.0
+                swing_timing = 2.0
                 foot_slip = 1.5
                 gait_contact = 1.0
 

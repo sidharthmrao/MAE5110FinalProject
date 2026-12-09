@@ -19,11 +19,6 @@ from go2_deploy.policy_bundle import (
 )
 from go2_deploy.rl_controller import RLController, resolve_checkpoint, resolve_run_dir
 from go2_deploy.state import State
-from gym.utils.go2_phase_feedback import (
-    GRF_GAIN_HZ_PER_BW,
-    MAX_CADENCE_FRACTION,
-    stance_phase_rate,
-)
 from gym.utils.helpers import select_model
 
 
@@ -404,14 +399,6 @@ class SwingOscillatorConfig(_OscillatorExport, CustomConfig):
         ).remainder(math.tau)
         controller.phase = phase
         controller.phase_obs = torch.cat((phase.sin(), phase.cos()))
-        load = (
-            torch.zeros_like(phase)
-            if last_t is None
-            else controller.rl_controller.last_grf
-        )
-        controller.phase_frequency = stance_phase_rate(
-            phase, controller.cfg.phase_frequency, load
-        )
         controller.last_osc_update_t = t
 
         msg = controller.last_lowstate_msg
@@ -506,10 +493,7 @@ def _oscillator_metadata(cfg):
         "has_state_estimator": True,
     }
     if cfg.task_name == "go2osc_swing":
-        meta["phase_feedback"] = {
-            "gain_hz_per_bw": GRF_GAIN_HZ_PER_BW,
-            "max_cadence_fraction": MAX_CADENCE_FRACTION,
-        }
+        meta["phase_feedback"] = False
     return meta
 
 
