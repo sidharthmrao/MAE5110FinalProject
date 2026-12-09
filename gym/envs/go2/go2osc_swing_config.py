@@ -35,7 +35,6 @@ class Go2OscSwingCfg(Go2OscCfg):
     class swing:
         length_range_m = (0.16, 0.26)
         forward_speed_mps = 0.4
-        speed_tolerance_mps = 0.2
         length_tolerance_m = 0.10
         length_huber_delta_m = 0.10
         tracking_loss_scale = 1.5
@@ -77,7 +76,7 @@ class Go2OscSwingRunnerCfg(Go2RunnerCfg):
                 yaw_drift = 4.0
                 collision = 2.0
                 min_base_height = 1.0
-                tracking_lin_vel = 2.0
+                tracking_lin_vel = 0.0
                 tracking_ang_vel = 0.0
                 ang_vel_xy = 0.0
                 orientation = 0.75
@@ -86,6 +85,7 @@ class Go2OscSwingRunnerCfg(Go2RunnerCfg):
                 swing_timing = 2.0
                 foot_slip = 1.5
                 gait_contact = 1.0
+                all_feet_unloaded = 2.0
 
             class termination_weight(Go2RunnerCfg.critic.reward.termination_weight):
                 termination = 10.0

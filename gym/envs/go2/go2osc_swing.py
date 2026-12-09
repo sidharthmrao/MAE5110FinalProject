@@ -50,6 +50,7 @@ class Go2OscSwing(Go2Osc):
         self.timing_cost = torch.zeros_like(self.length_cost)
         self.slip_cost = torch.zeros_like(self.length_cost)
         self.contact_cost = torch.zeros_like(self.length_cost)
+        self.unloaded_cost = torch.zeros_like(self.length_cost)
 
     def _resample_commands(self, command_mask):
         self.commands[command_mask] = 0.0
@@ -166,6 +167,7 @@ class Go2OscSwing(Go2Osc):
         self.timing_cost.zero_()
         self.slip_cost.zero_()
         self.contact_cost.zero_()
+        self.unloaded_cost.zero_()
 
     def _post_physics_step(self):
         previous_phase = self.phase
@@ -180,6 +182,7 @@ class Go2OscSwing(Go2Osc):
         cfg = self.cfg.swing
         load = self.measured_grf / cfg.contact_threshold_bw
         loaded = load > 1
+        self.unloaded_cost.add_(~loaded.any(dim=1))
         slip = tip_velocity[..., :2].norm(dim=-1) / cfg.slip_speed_m_s
         slip_loss = self._swing_loss(slip)
         self.slip_cost.add_((slip_loss * loaded).mean(dim=1))
@@ -262,13 +265,6 @@ class Go2OscSwing(Go2Osc):
             error, torch.zeros_like(error), delta=delta, reduction="none"
         )
 
-    def _reward_tracking_lin_vel(self):
-        cfg = self.cfg.swing
-        error = (
-            self.base_lin_vel[:, 0] - cfg.forward_speed_mps
-        ) / cfg.speed_tolerance_mps
-        return torch.exp(-error.square())
-
     def _reward_alive(self):
         # The runner masks this reward on termination and scales it by dt.
         return torch.ones_like(self.length_cost)
@@ -291,3 +287,6 @@ class Go2OscSwing(Go2Osc):
 
     def _reward_gait_contact(self):
         return -self.contact_cost / self.cfg.control.decimation
+
+    def _reward_all_feet_unloaded(self):
+        return -self.unloaded_cost / self.cfg.control.decimation

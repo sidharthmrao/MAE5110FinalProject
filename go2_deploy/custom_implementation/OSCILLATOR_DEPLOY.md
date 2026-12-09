@@ -19,11 +19,12 @@ uv run --frozen python scripts/deploy_go2_remote.py \
 ```
 
 Use a freshly trained checkpoint from this branch; the swing-height input has
-been removed. Training rewards a fixed 0.4 m/s forward speed and samples a
-shared 16–26 cm swing distance. Nominal cadence is 0.4 divided by distance
-in meters. Deployment starts with a 20 cm distance command (2 Hz).
+been removed. Training samples a shared 16–26 cm swing distance. Nominal
+cadence is 0.4 divided by distance in meters, with no speed tracking reward.
+Deployment starts with a 20 cm distance command (2 Hz).
 GRF is used to score liftoff near 180°, touchdown near 360°, and contact
-during the 0–180° stance half. It does not change oscillator rate.
+during the 0–180° stance half. Time with all four feet unloaded is
+penalized. GRF does not change oscillator rate.
 Train a new checkpoint with these rewards before deployment.
 
 The bundle carries the task, so the deploy helper does not need `--task`.
