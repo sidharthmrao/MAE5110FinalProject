@@ -214,7 +214,8 @@ class LeggedRobot(BaseTask):
         ).squeeze(1)
 
         # set small commands to zero
-        small_commands = torch.norm(candidate[:, :2], dim=1) <= 0.2
+        threshold = getattr(self.cfg.commands, "small_command_threshold", 0.2)
+        small_commands = torch.norm(candidate[:, :2], dim=1) <= threshold
         candidate[:, :2].masked_fill_(small_commands.unsqueeze(1), 0.0)
         masked_update(self.commands, candidate, command_mask)
 

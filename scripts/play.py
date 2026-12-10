@@ -93,6 +93,8 @@ def setup(args):
         env_cfg.commands.resampling_time = 9999
     if hasattr(env_cfg, "push_robots"):
         env_cfg.push_robots.toggle = False
+    if hasattr(env_cfg, "estimator_sensors"):
+        env_cfg.estimator_sensors.add_noise = False
     env_cfg.init_state.reset_mode = "reset_to_basic"
     if hasattr(env_cfg, "viewer"):
         env_cfg.viewer.show_ui = args.viewer_ui
@@ -172,6 +174,8 @@ if __name__ == "__main__":
                 )
 
                 MujocoKeyboardInterface(env)
+            if args.task == "go2osc":
+                env.commands[:, 0] = 0.5
         if hasattr(env, "commands") and not args.headless:
             # Same indicators, different drawing primitives per viewer.
             if args.backend == "vsim":

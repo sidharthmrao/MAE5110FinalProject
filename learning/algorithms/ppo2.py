@@ -1,5 +1,6 @@
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 import torch.optim as optim
 
 from learning.utils import (
@@ -28,6 +29,8 @@ class PPO2:
         device="cpu",
         lr_range=[1e-4, 1e-2],
         lr_ratio=1.3,
+        velocity_loss_coef=0.0,
+        grf_loss_coef=0.0,
         **kwargs,
     ):
         self.device = device
@@ -53,6 +56,10 @@ class PPO2:
         self.lam = lam
         self.max_grad_norm = max_grad_norm
         self.use_clipped_value_loss = use_clipped_value_loss
+        self.velocity_loss_coef = velocity_loss_coef
+        self.grf_loss_coef = grf_loss_coef
+        self.mean_velocity_loss = 0.0
+        self.mean_grf_loss = 0.0
 
     def switch_to_train(self):
         self.actor.train()
@@ -104,6 +111,8 @@ class PPO2:
 
     def update_actor(self, data):
         self.mean_surrogate_loss = 0
+        self.mean_velocity_loss = 0.0
+        self.mean_grf_loss = 0.0
         counter = 0
 
         self.actor.update_distribution(data["actor_obs"])
@@ -166,6 +175,16 @@ class PPO2:
             surrogate_loss = torch.max(surrogate, surrogate_clipped).mean()
 
             loss = surrogate_loss - self.entropy_coef * entropy_batch.mean()
+            if self.velocity_loss_coef or self.grf_loss_coef:
+                velocity, grf = self.actor.estimate(batch["actor_obs"])
+                velocity_loss = F.smooth_l1_loss(velocity, batch["velocity_target"])
+                grf_loss = F.smooth_l1_loss(grf, batch["grf_target"])
+                loss += (
+                    self.velocity_loss_coef * velocity_loss
+                    + self.grf_loss_coef * grf_loss
+                )
+                self.mean_velocity_loss += velocity_loss.item()
+                self.mean_grf_loss += grf_loss.item()
 
             # * Gradient step
             self.optimizer.zero_grad()
@@ -175,3 +194,5 @@ class PPO2:
             self.mean_surrogate_loss += surrogate_loss.item()
             counter += 1
         self.mean_surrogate_loss /= counter
+        self.mean_velocity_loss /= counter
+        self.mean_grf_loss /= counter
